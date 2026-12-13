@@ -116,6 +116,14 @@ div.stButton > button:hover {{
     font-size: 0.8rem;
     text-align: center;
 }}
+@media (max-width: 640px) {{
+  .block-container {{ padding-left: 1rem !important; padding-right: 1rem !important; }}
+  h1 {{ font-size: 1.7rem !important; }} h2 {{ font-size: 1.35rem !important; }}
+  .cd-hero, .cd-card {{ padding: 1rem; border-radius: 14px; }}
+}}
+[data-baseweb="tab-list"] {{ flex-wrap: wrap; }}
+img, video, iframe {{ max-width: 100%; }}
+.cd-mono {{ overflow-x: auto; }}
 </style>
 """
 

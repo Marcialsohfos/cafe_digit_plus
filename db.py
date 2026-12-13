@@ -787,3 +787,47 @@ def get_recent_dm_partners(user_id, limit=15):
             })
     conn.close()
     return partners
+
+
+def course_progress(user_id, course_id):
+    """% = leçons terminées + quiz réussis. 100 % exige tous les quiz."""
+    conn = get_conn()
+    def count(sql, *args):
+        return conn.execute(sql, args).fetchone()[0]
+    lessons = "FROM lessons l JOIN modules m ON l.module_id=m.id WHERE m.course_id=?"
+    quizzes = ("FROM quizzes q JOIN modules m ON q.module_id=m.id WHERE m.course_id=? AND q.published=1 "
+               "AND EXISTS(SELECT 1 FROM questions x WHERE x.quiz_id=q.id)")
+    total = count("SELECT COUNT(*) " + lessons, course_id) + count("SELECT COUNT(*) " + quizzes, course_id)
+    done = count("SELECT COUNT(*) FROM lesson_progress WHERE user_id=? AND completed=1 AND lesson_id IN "
+                 "(SELECT l.id " + lessons + ")", user_id, course_id)
+    done += count("SELECT COUNT(DISTINCT quiz_id) FROM quiz_attempts WHERE user_id=? AND passed=1 AND quiz_id IN "
+                  "(SELECT q.id " + quizzes + ")", user_id, course_id)
+    conn.close()
+    return done * 100 // total if total else 0
+
+
+def refresh_progress(user_id, course_id=None, quiz_id=None):
+    conn = get_conn()
+    if quiz_id:
+        course_id = conn.execute("SELECT m.course_id FROM quizzes q JOIN modules m ON q.module_id=m.id "
+                                 "WHERE q.id=?", (quiz_id,)).fetchone()[0]
+    conn.close()
+    pct = course_progress(user_id, course_id)
+    conn = get_conn()
+    conn.execute("UPDATE enrollments SET progress_pct=?, completed_at=CASE WHEN ?=100 THEN "
+                 "COALESCE(completed_at, datetime('now')) END WHERE user_id=? AND course_id=?",
+                 (pct, pct, user_id, course_id))
+    conn.commit()
+    conn.close()
+    return pct
+
+
+def count_visit(increment):
+    conn = get_conn()
+    if increment:
+        conn.execute("INSERT INTO settings(key,value) VALUES ('visits','1') ON CONFLICT(key) "
+                     "DO UPDATE SET value=CAST(value AS INTEGER)+1")
+        conn.commit()
+    row = conn.execute("SELECT value FROM settings WHERE key='visits'").fetchone()
+    conn.close()
+    return int(row[0]) if row else 0

@@ -1,4 +1,6 @@
 import streamlit as st
+import streamlit.components.v1 as components
+from db import count_visit
 from common import init_page, footer
 from i18n import t
 
@@ -28,6 +30,23 @@ st.markdown(
 """,
     unsafe_allow_html=True,
 )
+
+first = "visited" not in st.session_state
+st.session_state["visited"] = True
+visits = f"{count_visit(first):,}".replace(",", " ")
+st.markdown(f'<p class="cd-pill">👋 {visits} {t("visites sur Café_digit", "visits to Café_digit")}</p>', unsafe_allow_html=True)
+
+steps = [t("1. J'observe mon quartier", "1. I observe my neighbourhood"),
+         t("2. Je le traduis en équation", "2. I turn it into an equation"),
+         t("3. J'aide à décider", "3. I help decide")]
+spans = "".join(f'<span style="animation-delay:{i * 1.2}s">{x}</span>' for i, x in enumerate(steps))
+components.html(f"""<style>body{{margin:0;font-family:sans-serif;color:#2A1B12}}
+svg{{width:100%;height:120px}} path{{fill:none;stroke:#B4622B;stroke-width:4;stroke-dasharray:700;animation:d 4s ease forwards}}
+div{{display:flex;flex-wrap:wrap;gap:8px}} span{{flex:1 1 160px;background:#FFFDF9;border-radius:12px;padding:10px;opacity:0;animation:a .6s forwards}}
+@keyframes d{{from{{stroke-dashoffset:700}}to{{stroke-dashoffset:0}}}} @keyframes a{{to{{opacity:1}}}}
+@media(prefers-reduced-motion){{path,span{{animation:none;opacity:1;stroke-dasharray:none}}}}</style>
+<svg viewBox="0 0 600 120" preserveAspectRatio="none" role="img" aria-label="Courbe logistique"><path d="M5 112C220 112 250 110 300 62S390 10 595 10"/></svg>
+<div>{spans}</div>""", height=300)
 
 col1, col2 = st.columns([1, 1])
 with col1:
