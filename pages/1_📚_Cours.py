@@ -2,6 +2,7 @@ import json
 from datetime import datetime
 
 import streamlit as st
+from db import refresh_progress
 
 from common import init_page, footer
 from db import (
@@ -78,25 +79,9 @@ def mark_complete(user_id, lesson_id, course_id):
             "INSERT INTO lesson_progress(id,user_id,lesson_id,completed,updated_at) VALUES (?,?,?,?,?)",
             (new_id(), user_id, lesson_id, 1, now),
         )
-    all_lessons = conn.execute(
-        "SELECT l.id FROM lessons l JOIN modules m ON l.module_id=m.id WHERE m.course_id=?", (course_id,)
-    ).fetchall()
-    ids = [r["id"] for r in all_lessons]
-    if ids:
-        placeholders = ",".join("?" * len(ids))
-        done = conn.execute(
-            f"SELECT COUNT(*) c FROM lesson_progress WHERE user_id=? AND completed=1 AND lesson_id IN ({placeholders})",
-            (user_id, *ids),
-        ).fetchone()["c"]
-        pct = round(done / len(ids) * 100)
-    else:
-        pct = 0
-    conn.execute(
-        "UPDATE enrollments SET progress_pct=?, completed_at=? WHERE user_id=? AND course_id=?",
-        (pct, now if pct >= 100 else None, user_id, course_id),
-    )
     conn.commit()
     conn.close()
+    refresh_progress(user_id, course_id)
 
 
 _current_user = auth.current_user()
@@ -199,6 +184,9 @@ else:
                     if ok:
                         st.rerun()
 
+        if user and enrolled:
+            pct = refresh_progress(user["id"], course["id"])
+            st.progress(pct / 100, text=t(f"Votre évolution : {pct} %", f"Your progress: {pct}%"))
         st.markdown("---")
         left, right = st.columns([1, 2])
 

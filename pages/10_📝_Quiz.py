@@ -1,10 +1,12 @@
+import html
 import json
 from datetime import datetime
 
 import streamlit as st
 
 from common import init_page, footer
-from db import get_conn, new_id
+from db import get_conn, new_id, refresh_progress
+from quiz_ui import stepper, options_of
 from i18n import t
 import auth
 
@@ -25,6 +27,12 @@ if not quiz_id:
     st.page_link("pages/1_📚_Cours.py", label=t("← Aller au catalogue", "← Go to catalog"))
     st.stop()
 
+def label(q, value):
+    texts = {o["id"]: o["text"] for o in options_of(q)}
+    values = value if isinstance(value, list) else [value]
+    return html.escape(", ".join(str(texts.get(v, v)) for v in values))
+
+
 conn = get_conn()
 quiz = conn.execute("SELECT * FROM quizzes WHERE id=? AND published=1", (quiz_id,)).fetchone()
 if not quiz:
@@ -38,32 +46,15 @@ st.title(quiz["title"])
 st.caption(t(f"Seuil de réussite : {quiz['pass_score_pct']}%", f"Passing score: {quiz['pass_score_pct']}%"))
 
 result_key = f"quiz_result_{quiz_id}"
+prefix = f"qz_{quiz_id}"
 
-if result_key not in st.session_state:
-    answers = {}
-    with st.form(f"quiz_form_{quiz_id}"):
-        for idx, q in enumerate(questions):
-            st.markdown(f'<div class="cd-card">', unsafe_allow_html=True)
-            st.markdown(f"**{idx + 1}. {q['prompt']}**")
-            options = json.loads(q["options"]) if q["options"] else None
-            if q["type"] in ("MCQ_SINGLE", "TRUE_FALSE"):
-                opts = options or [
-                    {"id": "true", "text": t("Vrai", "True")},
-                    {"id": "false", "text": t("Faux", "False")},
-                ]
-                labels = [o["text"] for o in opts]
-                choice = st.radio(t("Réponse", "Answer"), labels, key=f"q_{q['id']}", label_visibility="collapsed")
-                answers[q["id"]] = next(o["id"] for o in opts if o["text"] == choice)
-            elif q["type"] == "MCQ_MULTI":
-                selected = []
-                for o in options or []:
-                    if st.checkbox(o["text"], key=f"q_{q['id']}_{o['id']}"):
-                        selected.append(o["id"])
-                answers[q["id"]] = selected
-            elif q["type"] == "SHORT_ANSWER":
-                answers[q["id"]] = st.text_input(t("Votre réponse", "Your answer"), key=f"q_{q['id']}", label_visibility="collapsed")
-            st.markdown("</div>", unsafe_allow_html=True)
-        submitted = st.form_submit_button(t("Soumettre mes réponses", "Submit my answers"))
+if not questions:
+    st.info(t("Ce quiz n'a pas encore de questions.", "This quiz has no questions yet."))
+elif result_key not in st.session_state:
+    answers, last = stepper(questions, prefix)
+    done = sum(1 for v in answers.values() if v not in (None, "", []))
+    st.caption(f"{done} / {len(questions)} " + t("réponses données", "answered"))
+    submitted = last and st.button(t("Soumettre mes réponses", "Submit my answers"), disabled=done < len(questions))
 
     if submitted:
         earned, total, correction = 0, 0, []
@@ -81,8 +72,8 @@ if result_key not in st.session_state:
             if correct:
                 earned += q["points"]
             correction.append({
-                "prompt": q["prompt"], "given": given, "correct": correct,
-                "correct_answer": expected, "explanation": q["explanation"],
+                "prompt": q["prompt"], "correct": correct,
+                "given": label(q, given), "correct_answer": label(q, expected), "explanation": q["explanation"],
             })
         score_pct = round(earned / total * 100) if total else 0
         passed = score_pct >= quiz["pass_score_pct"]
@@ -97,6 +88,7 @@ if result_key not in st.session_state:
         conn.commit()
         conn.close()
 
+        refresh_progress(user["id"], quiz_id=quiz_id)
         st.session_state[result_key] = {"score_pct": score_pct, "passed": passed, "correction": correction}
         st.rerun()
 else:
@@ -126,6 +118,8 @@ else:
             unsafe_allow_html=True,
         )
     if st.button(t("Repasser le quiz", "Retake the quiz")):
+        for k in [k for k in st.session_state if str(k).startswith(prefix)]:
+            del st.session_state[k]
         del st.session_state[result_key]
         st.rerun()
     st.page_link("pages/7_🎓_Mon_espace.py", label=t("← Retour à mon espace", "← Back to my space"))

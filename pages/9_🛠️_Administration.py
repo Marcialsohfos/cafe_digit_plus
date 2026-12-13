@@ -2,6 +2,7 @@ import json
 from datetime import datetime
 
 import streamlit as st
+from quiz_ui import stepper
 
 from common import init_page, footer
 from db import (
@@ -36,7 +37,7 @@ def slugify(text):
 
 tabs = ["📊 Tableau de bord", "📚 Cours & contenus", "📝 Quiz & questions",
         "🧪 Sandbox R", "🗂️ Dépôts à corriger", "📦 Ressources & Datasets",
-        "👥 Utilisateurs", "💳 Paiements", "✉️ Support", "⚙️ Paramètres"]
+        "👥 Utilisateurs", "💳 Paiements", "✉️ Support", "📥 Boîte de réception", "⚙️ Paramètres"]
 if auth.is_super_admin():
     tabs.append("🛡️ Gestion des admins")
 
@@ -579,6 +580,11 @@ with selected[TAB["📝 Quiz & questions"]]:
                     conn.close()
                     st.rerun()
 
+            if questions and st.toggle("👁️ Aperçu apprenant, question par question", key=f"pv-{quiz['id']}"):
+                stepper(questions, f"pv_{quiz['id']}")
+            elif not questions:
+                st.warning("Ce quiz n'a aucune question : ajoutez-en ci-dessous.")
+
             st.markdown("###### Ajouter une question")
             with st.form(f"new_question_{quiz['id']}"):
                 prompt = st.text_area("Question", key=f"qp-{quiz['id']}")
@@ -1011,5 +1017,23 @@ if auth.is_super_admin():
                     conn.close()
                     st.success(f"Administrateur {a_name} créé.")
                     st.rerun()
+
+with selected[TAB["📥 Boîte de réception"]]:
+    conn = get_conn()
+    inbox = conn.execute(
+        "SELECT created_at, full_name AS name, email, subject, message AS body, 'Support' AS src, status "
+        "FROM support_messages UNION ALL "
+        "SELECT c.created_at, u.full_name, u.email, '', c.body, "
+        "CASE WHEN c.recipient_id IS NULL THEN 'Salon' ELSE 'Privé' END, '' "
+        "FROM chat_messages c JOIN users u ON u.id=c.sender_id LEFT JOIN users r ON r.id=c.recipient_id "
+        "WHERE u.role='STUDENT' AND (c.recipient_id IS NULL OR r.role<>'STUDENT') "
+        "ORDER BY created_at DESC LIMIT 300").fetchall()
+    conn.close()
+    st.caption(f"{len(inbox)} message(s), dont {sum(m['status'] == 'NEW' for m in inbox)} nouveau(x) au support")
+    for m in inbox:
+        with st.container(border=True):
+            st.text(f"{m['src']} · {m['name']} · {m['created_at'][:16]}\n{m['subject']}")
+            st.text(m["body"])
+            st.caption(f"{m['email']}")
 
 footer()
